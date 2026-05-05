@@ -3,20 +3,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/services.dart';
+import 'dart:html' as html;
+import 'data/app_data.dart';
 
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.light);
 final ValueNotifier<bool> masterApplicationSent = ValueNotifier(false);
 
 extension ThemeColors on BuildContext {
   Color get bgColor => Theme.of(this).scaffoldBackgroundColor;
+  Color get scaffoldBackgroundColor => Theme.of(this).scaffoldBackgroundColor;
+  Color get primaryColor => Theme.of(this).colorScheme.primary;
   Color get cardColor => Theme.of(this).cardColor;
   Color get textColor => Theme.of(this).textTheme.bodyLarge?.color ?? Colors.black;
   Color get textSecondary => Theme.of(this).textTheme.bodyMedium?.color ?? Colors.grey;
+  Color get hintColor => Theme.of(this).hintColor;
   Color get dividerColor => Theme.of(this).dividerColor;
   Color get surfaceColor => Theme.of(this).colorScheme.surfaceContainerHighest;
 }
 
 void main() {
+  // Восстановить сессию из localStorage при старте
+  final savedPhone = html.window.localStorage['session_phone'] ?? '';
+  final savedPin   = html.window.localStorage['session_pin']   ?? '';
+  if (savedPhone.isNotEmpty && savedPin.isNotEmpty) {
+    GlobalState.userPhone = savedPhone;
+    GlobalState.userPin   = savedPin;
+    GlobalState.isLoggedIn = true;
+  }
   runApp(const MasterChasApp());
 }
 
@@ -56,7 +69,7 @@ class MasterChasApp extends StatelessWidget {
               bodyMedium: const TextStyle(color: Color(0xFFAAAAAA)),
             ),
           ),
-          home: const OnboardingScreen(),
+          home: GlobalState.isLoggedIn ? const DashboardScreen() : const OnboardingScreen(),
         );
       },
     );
@@ -67,6 +80,50 @@ class MasterChasApp extends StatelessWidget {
 class GlobalState {
   static String userPhone = "";
   static String userPin = "";
+  static bool isLoggedIn = false;
+  static final ValueNotifier<Set<String>> favoritesNotifier = ValueNotifier({});
+  static final ValueNotifier<List<Order>> ordersNotifier = ValueNotifier([]);
+
+  /// Получить имя для отображения (динамически)
+  static String get displayName {
+    if (userPhone.isEmpty) return "Пользователь";
+    // Сначала ищем среди мастеров
+    final master = UserStorage.findMasterByPhone(userPhone);
+    if (master != null) return master.name.split(' ')[0]; // Только имя (без фамилии)
+    // Потом среди обычных пользователей
+    final user = UserStorage.getUser(userPhone);
+    if (user != null) return user.name;
+    return "Пользователь";
+  }
+
+  /// Получить инициалы
+  static String get initials {
+    if (userPhone.isEmpty) return "П";
+    final master = UserStorage.findMasterByPhone(userPhone);
+    if (master != null) {
+      final names = master.name.split(' ');
+      return names.length > 1 ? "${names[0][0]}${names[1][0]}" : names[0][0];
+    }
+    final user = UserStorage.getUser(userPhone);
+    if (user != null) return user.name[0];
+    return "П";
+  }
+
+  /// Сохранить сессию в localStorage
+  static void saveSession() {
+    html.window.localStorage['session_phone'] = userPhone;
+    html.window.localStorage['session_pin']   = userPin;
+    isLoggedIn = true;
+  }
+
+  /// Очистить сессию (выход)
+  static void clearSession() {
+    html.window.localStorage.remove('session_phone');
+    html.window.localStorage.remove('session_pin');
+    userPhone = '';
+    userPin = '';
+    isLoggedIn = false;
+  }
 }
 
 class UserProfile {
@@ -82,6 +139,27 @@ class UserProfile {
     required this.favoriteCount,
   });
 }
+
+class Order {
+  final String id;
+  final String serviceName;
+  final String date;
+  final int price;
+  final String status;
+
+  Order({required this.id, required this.serviceName, required this.date, required this.price, required this.status});
+}
+
+class PaymentRecord {
+  final String id;
+  final String title;
+  final int amount;
+  final String date;
+  final IconData icon;
+
+  PaymentRecord({required this.id, required this.title, required this.amount, required this.date, required this.icon});
+}
+
 
 class Product {
   final String id;
@@ -108,7 +186,7 @@ class ServiceCategory {
   final IconData icon;
   final Color bgColor;
   final Color iconColor;
-  final List<ServiceItem> services;
+  final List<PriceServiceItem> services;
 
   ServiceCategory({
     required this.name,
@@ -120,14 +198,14 @@ class ServiceCategory {
   });
 }
 
-class ServiceItem {
+class PriceServiceItem {
   final String name;
   final String unit;
   final int priceMin;
   final int priceAvg;
   final int priceMax;
 
-  ServiceItem({
+  PriceServiceItem({
     required this.name,
     required this.unit,
     required this.priceMin,
@@ -145,14 +223,14 @@ class AppData {
       bgColor: const Color(0xFFFFF4E5),
       iconColor: const Color(0xFFFF9800),
       services: [
-        ServiceItem(name: 'Установка розетки', unit: 'шт', priceMin: 30, priceAvg: 55, priceMax: 80),
-        ServiceItem(name: 'Замена выключателя', unit: 'шт', priceMin: 25, priceAvg: 43, priceMax: 60),
-        ServiceItem(name: 'Установка люстры', unit: 'шт', priceMin: 50, priceAvg: 125, priceMax: 200),
-        ServiceItem(name: 'Прокладка проводки', unit: 'м', priceMin: 20, priceAvg: 40, priceMax: 60),
-        ServiceItem(name: 'Монтаж электрощита', unit: 'шт', priceMin: 200, priceAvg: 500, priceMax: 800),
-        ServiceItem(name: 'Установка автомата', unit: 'шт', priceMin: 40, priceAvg: 80, priceMax: 120),
-        ServiceItem(name: 'Диагностика электрики', unit: 'шт', priceMin: 50, priceAvg: 100, priceMax: 150),
-        ServiceItem(name: 'Установка счетчика', unit: 'шт', priceMin: 100, priceAvg: 200, priceMax: 300),
+        PriceServiceItem(name: 'Установка розетки', unit: 'шт', priceMin: 30, priceAvg: 55, priceMax: 80),
+        PriceServiceItem(name: 'Замена выключателя', unit: 'шт', priceMin: 25, priceAvg: 43, priceMax: 60),
+        PriceServiceItem(name: 'Установка люстры', unit: 'шт', priceMin: 50, priceAvg: 125, priceMax: 200),
+        PriceServiceItem(name: 'Прокладка проводки', unit: 'м', priceMin: 20, priceAvg: 40, priceMax: 60),
+        PriceServiceItem(name: 'Монтаж электрощита', unit: 'шт', priceMin: 200, priceAvg: 500, priceMax: 800),
+        PriceServiceItem(name: 'Установка автомата', unit: 'шт', priceMin: 40, priceAvg: 80, priceMax: 120),
+        PriceServiceItem(name: 'Диагностика электрики', unit: 'шт', priceMin: 50, priceAvg: 100, priceMax: 150),
+        PriceServiceItem(name: 'Установка счетчика', unit: 'шт', priceMin: 100, priceAvg: 200, priceMax: 300),
       ],
     ),
     ServiceCategory(
@@ -162,14 +240,14 @@ class AppData {
       bgColor: const Color(0xFFE5F1FF),
       iconColor: const Color(0xFF2196F3),
       services: [
-        ServiceItem(name: 'Замена смесителя', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
-        ServiceItem(name: 'Установка унитаза', unit: 'шт', priceMin: 150, priceAvg: 275, priceMax: 400),
-        ServiceItem(name: 'Прочистка канализации', unit: 'шт', priceMin: 100, priceAvg: 200, priceMax: 300),
-        ServiceItem(name: 'Установка раковины', unit: 'шт', priceMin: 100, priceAvg: 175, priceMax: 250),
-        ServiceItem(name: 'Замена труб', unit: 'м', priceMin: 50, priceAvg: 100, priceMax: 150),
-        ServiceItem(name: 'Установка бойлера', unit: 'шт', priceMin: 200, priceAvg: 350, priceMax: 500),
-        ServiceItem(name: 'Ремонт душевой кабины', unit: 'шт', priceMin: 100, priceAvg: 225, priceMax: 350),
-        ServiceItem(name: 'Установка счетчика воды', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
+        PriceServiceItem(name: 'Замена смесителя', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
+        PriceServiceItem(name: 'Установка унитаза', unit: 'шт', priceMin: 150, priceAvg: 275, priceMax: 400),
+        PriceServiceItem(name: 'Прочистка канализации', unit: 'шт', priceMin: 100, priceAvg: 200, priceMax: 300),
+        PriceServiceItem(name: 'Установка раковины', unit: 'шт', priceMin: 100, priceAvg: 175, priceMax: 250),
+        PriceServiceItem(name: 'Замена труб', unit: 'м', priceMin: 50, priceAvg: 100, priceMax: 150),
+        PriceServiceItem(name: 'Установка бойлера', unit: 'шт', priceMin: 200, priceAvg: 350, priceMax: 500),
+        PriceServiceItem(name: 'Ремонт душевой кабины', unit: 'шт', priceMin: 100, priceAvg: 225, priceMax: 350),
+        PriceServiceItem(name: 'Установка счетчика воды', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
       ],
     ),
     ServiceCategory(
@@ -179,12 +257,12 @@ class AppData {
       bgColor: const Color(0xFFE8F5E9),
       iconColor: const Color(0xFF4CAF50),
       services: [
-        ServiceItem(name: 'Шпаклевка стен', unit: 'м2', priceMin: 20, priceAvg: 40, priceMax: 60),
-        ServiceItem(name: 'Штукатурка стен', unit: 'м2', priceMin: 25, priceAvg: 48, priceMax: 70),
-        ServiceItem(name: 'Поклейка обоев', unit: 'м2', priceMin: 20, priceAvg: 40, priceMax: 60),
-        ServiceItem(name: 'Укладка плитки', unit: 'м2', priceMin: 50, priceAvg: 90, priceMax: 130),
-        ServiceItem(name: 'Установка гипсокартона', unit: 'м2', priceMin: 40, priceAvg: 75, priceMax: 110),
-        ServiceItem(name: 'Откосы и проемы', unit: 'м', priceMin: 30, priceAvg: 55, priceMax: 80),
+        PriceServiceItem(name: 'Шпаклевка стен', unit: 'м2', priceMin: 20, priceAvg: 40, priceMax: 60),
+        PriceServiceItem(name: 'Штукатурка стен', unit: 'м2', priceMin: 25, priceAvg: 48, priceMax: 70),
+        PriceServiceItem(name: 'Поклейка обоев', unit: 'м2', priceMin: 20, priceAvg: 40, priceMax: 60),
+        PriceServiceItem(name: 'Укладка плитки', unit: 'м2', priceMin: 50, priceAvg: 90, priceMax: 130),
+        PriceServiceItem(name: 'Установка гипсокартона', unit: 'м2', priceMin: 40, priceAvg: 75, priceMax: 110),
+        PriceServiceItem(name: 'Откосы и проемы', unit: 'м', priceMin: 30, priceAvg: 55, priceMax: 80),
       ],
     ),
     ServiceCategory(
@@ -194,12 +272,12 @@ class AppData {
       bgColor: const Color(0xFFFFF3E0),
       iconColor: const Color(0xFFFF9800),
       services: [
-        ServiceItem(name: 'Сборка шкафа', unit: 'шт', priceMin: 120, priceAvg: 210, priceMax: 300),
-        ServiceItem(name: 'Сборка кухни', unit: 'шт', priceMin: 300, priceAvg: 650, priceMax: 1000),
-        ServiceItem(name: 'Установка межкомнатной двери', unit: 'шт', priceMin: 150, priceAvg: 275, priceMax: 400),
-        ServiceItem(name: 'Установка замка', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
-        ServiceItem(name: 'Регулировка дверей', unit: 'шт', priceMin: 50, priceAvg: 90, priceMax: 130),
-        ServiceItem(name: 'Навеска полок', unit: 'шт', priceMin: 30, priceAvg: 65, priceMax: 100),
+        PriceServiceItem(name: 'Сборка шкафа', unit: 'шт', priceMin: 120, priceAvg: 210, priceMax: 300),
+        PriceServiceItem(name: 'Сборка кухни', unit: 'шт', priceMin: 300, priceAvg: 650, priceMax: 1000),
+        PriceServiceItem(name: 'Установка межкомнатной двери', unit: 'шт', priceMin: 150, priceAvg: 275, priceMax: 400),
+        PriceServiceItem(name: 'Установка замка', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
+        PriceServiceItem(name: 'Регулировка дверей', unit: 'шт', priceMin: 50, priceAvg: 90, priceMax: 130),
+        PriceServiceItem(name: 'Навеска полок', unit: 'шт', priceMin: 30, priceAvg: 65, priceMax: 100),
       ],
     ),
     ServiceCategory(
@@ -209,11 +287,11 @@ class AppData {
       bgColor: const Color(0xFFF3E5F5),
       iconColor: const Color(0xFF9C27B0),
       services: [
-        ServiceItem(name: 'Установка видеодомофона', unit: 'шт', priceMin: 200, priceAvg: 400, priceMax: 600),
-        ServiceItem(name: 'Установка умного замка', unit: 'шт', priceMin: 150, priceAvg: 325, priceMax: 500),
-        ServiceItem(name: 'Установка датчиков движения', unit: 'шт', priceMin: 50, priceAvg: 90, priceMax: 130),
-        ServiceItem(name: 'Установка умного освещения', unit: 'шт', priceMin: 80, priceAvg: 165, priceMax: 250),
-        ServiceItem(name: 'Настройка умного дома', unit: 'шт', priceMin: 200, priceAvg: 500, priceMax: 800),
+        PriceServiceItem(name: 'Установка видеодомофона', unit: 'шт', priceMin: 200, priceAvg: 400, priceMax: 600),
+        PriceServiceItem(name: 'Установка умного замка', unit: 'шт', priceMin: 150, priceAvg: 325, priceMax: 500),
+        PriceServiceItem(name: 'Установка датчиков движения', unit: 'шт', priceMin: 50, priceAvg: 90, priceMax: 130),
+        PriceServiceItem(name: 'Установка умного освещения', unit: 'шт', priceMin: 80, priceAvg: 165, priceMax: 250),
+        PriceServiceItem(name: 'Настройка умного дома', unit: 'шт', priceMin: 200, priceAvg: 500, priceMax: 800),
       ],
     ),
     ServiceCategory(
@@ -223,11 +301,11 @@ class AppData {
       bgColor: const Color(0xFFE8EAF6),
       iconColor: const Color(0xFF3F51B5),
       services: [
-        ServiceItem(name: 'Установка камеры', unit: 'шт', priceMin: 120, priceAvg: 210, priceMax: 300),
-        ServiceItem(name: 'Монтаж видеорегистратора', unit: 'шт', priceMin: 200, priceAvg: 350, priceMax: 500),
-        ServiceItem(name: 'Прокладка кабеля для камер', unit: 'м', priceMin: 10, priceAvg: 20, priceMax: 30),
-        ServiceItem(name: 'Настройка удаленного доступа', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
-        ServiceItem(name: 'Обслуживание CCTV', unit: 'шт', priceMin: 100, priceAvg: 200, priceMax: 300),
+        PriceServiceItem(name: 'Установка камеры', unit: 'шт', priceMin: 120, priceAvg: 210, priceMax: 300),
+        PriceServiceItem(name: 'Монтаж видеорегистратора', unit: 'шт', priceMin: 200, priceAvg: 350, priceMax: 500),
+        PriceServiceItem(name: 'Прокладка кабеля для камер', unit: 'м', priceMin: 10, priceAvg: 20, priceMax: 30),
+        PriceServiceItem(name: 'Настройка удаленного доступа', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
+        PriceServiceItem(name: 'Обслуживание CCTV', unit: 'шт', priceMin: 100, priceAvg: 200, priceMax: 300),
       ],
     ),
     ServiceCategory(
@@ -237,12 +315,12 @@ class AppData {
       bgColor: const Color(0xFFE0F2F1),
       iconColor: const Color(0xFF009688),
       services: [
-        ServiceItem(name: 'Генеральная уборка', unit: 'м2', priceMin: 15, priceAvg: 23, priceMax: 30),
-        ServiceItem(name: 'Уборка после ремонта', unit: 'м2', priceMin: 20, priceAvg: 30, priceMax: 40),
-        ServiceItem(name: 'Мытье окон', unit: 'шт', priceMin: 30, priceAvg: 55, priceMax: 80),
-        ServiceItem(name: 'Химчистка мебели', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
-        ServiceItem(name: 'Уборка офиса', unit: 'м2', priceMin: 10, priceAvg: 18, priceMax: 25),
-        ServiceItem(name: 'Уборка кухни', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
+        PriceServiceItem(name: 'Генеральная уборка', unit: 'м2', priceMin: 15, priceAvg: 23, priceMax: 30),
+        PriceServiceItem(name: 'Уборка после ремонта', unit: 'м2', priceMin: 20, priceAvg: 30, priceMax: 40),
+        PriceServiceItem(name: 'Мытье окон', unit: 'шт', priceMin: 30, priceAvg: 55, priceMax: 80),
+        PriceServiceItem(name: 'Химчистка мебели', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
+        PriceServiceItem(name: 'Уборка офиса', unit: 'м2', priceMin: 10, priceAvg: 18, priceMax: 25),
+        PriceServiceItem(name: 'Уборка кухни', unit: 'шт', priceMin: 80, priceAvg: 140, priceMax: 200),
       ],
     ),
     ServiceCategory(
@@ -252,11 +330,11 @@ class AppData {
       bgColor: const Color(0xFFE1F5FE),
       iconColor: const Color(0xFF03A9F4),
       services: [
-        ServiceItem(name: 'Установка кондиционера', unit: 'шт', priceMin: 300, priceAvg: 550, priceMax: 800),
-        ServiceItem(name: 'Чистка кондиционера', unit: 'шт', priceMin: 100, priceAvg: 175, priceMax: 250),
-        ServiceItem(name: 'Заправка фреоном', unit: 'шт', priceMin: 150, priceAvg: 250, priceMax: 350),
-        ServiceItem(name: 'Ремонт кондиционера', unit: 'шт', priceMin: 150, priceAvg: 350, priceMax: 550),
-        ServiceItem(name: 'Демонтаж кондиционера', unit: 'шт', priceMin: 120, priceAvg: 210, priceMax: 300),
+        PriceServiceItem(name: 'Установка кондиционера', unit: 'шт', priceMin: 300, priceAvg: 550, priceMax: 800),
+        PriceServiceItem(name: 'Чистка кондиционера', unit: 'шт', priceMin: 100, priceAvg: 175, priceMax: 250),
+        PriceServiceItem(name: 'Заправка фреоном', unit: 'шт', priceMin: 150, priceAvg: 250, priceMax: 350),
+        PriceServiceItem(name: 'Ремонт кондиционера', unit: 'шт', priceMin: 150, priceAvg: 350, priceMax: 550),
+        PriceServiceItem(name: 'Демонтаж кондиционера', unit: 'шт', priceMin: 120, priceAvg: 210, priceMax: 300),
       ],
     ),
     ServiceCategory(
@@ -266,12 +344,12 @@ class AppData {
       bgColor: const Color(0xFFFBE9E7),
       iconColor: const Color(0xFFFF5722),
       services: [
-        ServiceItem(name: 'Установка радиатора', unit: 'шт', priceMin: 150, priceAvg: 275, priceMax: 400),
-        ServiceItem(name: 'Замена радиатора', unit: 'шт', priceMin: 200, priceAvg: 350, priceMax: 500),
-        ServiceItem(name: 'Промывка системы отопления', unit: 'шт', priceMin: 300, priceAvg: 550, priceMax: 800),
-        ServiceItem(name: 'Установка котла', unit: 'шт', priceMin: 500, priceAvg: 1250, priceMax: 2000),
-        ServiceItem(name: 'Ремонт котла', unit: 'шт', priceMin: 200, priceAvg: 500, priceMax: 800),
-        ServiceItem(name: 'Монтаж теплого пола', unit: 'м2', priceMin: 300, priceAvg: 650, priceMax: 1000),
+        PriceServiceItem(name: 'Установка радиатора', unit: 'шт', priceMin: 150, priceAvg: 275, priceMax: 400),
+        PriceServiceItem(name: 'Замена радиатора', unit: 'шт', priceMin: 200, priceAvg: 350, priceMax: 500),
+        PriceServiceItem(name: 'Промывка системы отопления', unit: 'шт', priceMin: 300, priceAvg: 550, priceMax: 800),
+        PriceServiceItem(name: 'Установка котла', unit: 'шт', priceMin: 500, priceAvg: 1250, priceMax: 2000),
+        PriceServiceItem(name: 'Ремонт котла', unit: 'шт', priceMin: 200, priceAvg: 500, priceMax: 800),
+        PriceServiceItem(name: 'Монтаж теплого пола', unit: 'м2', priceMin: 300, priceAvg: 650, priceMax: 1000),
       ],
     ),
     ServiceCategory(
@@ -281,11 +359,11 @@ class AppData {
       bgColor: const Color(0xFFFCE4EC),
       iconColor: const Color(0xFFE91E63),
       services: [
-        ServiceItem(name: 'Покраска стен', unit: 'м2', priceMin: 25, priceAvg: 43, priceMax: 60),
-        ServiceItem(name: 'Покраска потолка', unit: 'м2', priceMin: 30, priceAvg: 50, priceMax: 70),
-        ServiceItem(name: 'Покраска фасада', unit: 'м2', priceMin: 35, priceAvg: 58, priceMax: 80),
-        ServiceItem(name: 'Покраска труб и батарей', unit: 'м', priceMin: 20, priceAvg: 35, priceMax: 50),
-        ServiceItem(name: 'Декоративная покраска', unit: 'м2', priceMin: 50, priceAvg: 100, priceMax: 150),
+        PriceServiceItem(name: 'Покраска стен', unit: 'м2', priceMin: 25, priceAvg: 43, priceMax: 60),
+        PriceServiceItem(name: 'Покраска потолка', unit: 'м2', priceMin: 30, priceAvg: 50, priceMax: 70),
+        PriceServiceItem(name: 'Покраска фасада', unit: 'м2', priceMin: 35, priceAvg: 58, priceMax: 80),
+        PriceServiceItem(name: 'Покраска труб и батарей', unit: 'м', priceMin: 20, priceAvg: 35, priceMax: 50),
+        PriceServiceItem(name: 'Декоративная покраска', unit: 'м2', priceMin: 50, priceAvg: 100, priceMax: 150),
       ],
     ),
     ServiceCategory(
@@ -295,12 +373,12 @@ class AppData {
       bgColor: const Color(0xFFEFEBE9),
       iconColor: const Color(0xFF795548),
       services: [
-        ServiceItem(name: 'Укладка ламината', unit: 'м2', priceMin: 45, priceAvg: 73, priceMax: 100),
-        ServiceItem(name: 'Укладка линолеума', unit: 'м2', priceMin: 25, priceAvg: 43, priceMax: 60),
-        ServiceItem(name: 'Стяжка пола', unit: 'м2', priceMin: 30, priceAvg: 55, priceMax: 80),
-        ServiceItem(name: 'Укладка паркета', unit: 'м2', priceMin: 60, priceAvg: 105, priceMax: 150),
-        ServiceItem(name: 'Ремонт пола', unit: 'м2', priceMin: 30, priceAvg: 60, priceMax: 90),
-        ServiceItem(name: 'Наливной пол', unit: 'м2', priceMin: 40, priceAvg: 70, priceMax: 100),
+        PriceServiceItem(name: 'Укладка ламината', unit: 'м2', priceMin: 45, priceAvg: 73, priceMax: 100),
+        PriceServiceItem(name: 'Укладка линолеума', unit: 'м2', priceMin: 25, priceAvg: 43, priceMax: 60),
+        PriceServiceItem(name: 'Стяжка пола', unit: 'м2', priceMin: 30, priceAvg: 55, priceMax: 80),
+        PriceServiceItem(name: 'Укладка паркета', unit: 'м2', priceMin: 60, priceAvg: 105, priceMax: 150),
+        PriceServiceItem(name: 'Ремонт пола', unit: 'м2', priceMin: 30, priceAvg: 60, priceMax: 90),
+        PriceServiceItem(name: 'Наливной пол', unit: 'м2', priceMin: 40, priceAvg: 70, priceMax: 100),
       ],
     ),
     ServiceCategory(
@@ -310,11 +388,11 @@ class AppData {
       bgColor: const Color(0xFFECEFF1),
       iconColor: const Color(0xFF607D8B),
       services: [
-        ServiceItem(name: 'Мелкий ремонт', unit: 'шт', priceMin: 50, priceAvg: 125, priceMax: 200),
-        ServiceItem(name: 'Навеска карниза', unit: 'шт', priceMin: 40, priceAvg: 80, priceMax: 120),
-        ServiceItem(name: 'Установка зеркала', unit: 'шт', priceMin: 30, priceAvg: 65, priceMax: 100),
-        ServiceItem(name: 'Навеска телевизора', unit: 'шт', priceMin: 50, priceAvg: 100, priceMax: 150),
-        ServiceItem(name: 'Сборка и установка аксессуаров', unit: 'шт', priceMin: 40, priceAvg: 95, priceMax: 150),
+        PriceServiceItem(name: 'Мелкий ремонт', unit: 'шт', priceMin: 50, priceAvg: 125, priceMax: 200),
+        PriceServiceItem(name: 'Навеска карниза', unit: 'шт', priceMin: 40, priceAvg: 80, priceMax: 120),
+        PriceServiceItem(name: 'Установка зеркала', unit: 'шт', priceMin: 30, priceAvg: 65, priceMax: 100),
+        PriceServiceItem(name: 'Навеска телевизора', unit: 'шт', priceMin: 50, priceAvg: 100, priceMax: 150),
+        PriceServiceItem(name: 'Сборка и установка аксессуаров', unit: 'шт', priceMin: 40, priceAvg: 95, priceMax: 150),
       ],
     ),
   ];
@@ -470,11 +548,23 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Номер должен состоять из 9 цифр'), backgroundColor: Colors.red));
       return;
     }
-    GlobalState.userPhone = _phoneController.text;
+    String phone = _phoneController.text;
+    GlobalState.userPhone = phone;
+    
+    // Проверяем, есть ли такой мастер или зарегистрированный пользователь
+    bool exists = UserStorage.isRegistered(phone) || UserStorage.findMasterByPhone(phone) != null;
+    
     setState(() => _isLoading = true);
     await Future.delayed(const Duration(milliseconds: 500));
     if (mounted) {
-      Navigator.of(context).push(PageRouteBuilder(pageBuilder: (context, animation, secondaryAnimation) => const PinCodeScreen(), transitionsBuilder: (context, animation, secondaryAnimation, child) => SlideTransition(position: animation.drive(Tween(begin: const Offset(1, 0), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic))), child: child), transitionDuration: const Duration(milliseconds: 400)));
+      Navigator.of(context).push(PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) => PinCodeScreen(isLogin: exists), 
+        transitionsBuilder: (context, animation, secondaryAnimation, child) => SlideTransition(
+          position: animation.drive(Tween(begin: const Offset(1, 0), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic))), 
+          child: child
+        ), 
+        transitionDuration: const Duration(milliseconds: 400)
+      ));
       setState(() => _isLoading = false);
     }
   }
@@ -540,7 +630,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
 // --- Pin Code Screen ---
 class PinCodeScreen extends StatefulWidget {
-  const PinCodeScreen({super.key});
+  final bool isLogin;
+  const PinCodeScreen({super.key, this.isLogin = false});
 
   @override
   State<PinCodeScreen> createState() => _PinCodeScreenState();
@@ -557,15 +648,54 @@ class _PinCodeScreenState extends State<PinCodeScreen> {
   void _handlePinComplete() {
     String pin = _controllers.map((c) => c.text).join();
     if (pin.length == 4) {
-      if (!_isConfirming) {
-        setState(() { _firstPin = pin; _isConfirming = true; for (var c in _controllers) { c.clear(); } _focusedIndex = 0; _focusNodes[0].requestFocus(); });
-      } else {
-        if (pin == _firstPin) {
+      if (widget.isLogin) {
+        // Логика входа
+        bool success = false;
+        String phone = GlobalState.userPhone;
+        
+        // Проверяем как пользователя, так и мастера
+        if (UserStorage.isRegistered(phone)) {
+          success = UserStorage.checkPin(phone, pin);
+        } else {
+          final master = UserStorage.findMasterByPhone(phone);
+          if (master != null && master.pin == pin) {
+            success = true;
+          }
+        }
+
+        if (success) {
           GlobalState.userPin = pin;
+          print('AI_SYNC_USER: phone=${GlobalState.userPhone}, pin=$pin, status=login');
+          GlobalState.saveSession();
           Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (context) => const DashboardScreen()), (route) => false);
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Пин-коды не совпадают!'), backgroundColor: Colors.red));
-          setState(() { for (var c in _controllers) { c.clear(); } _focusedIndex = 0; _focusNodes[0].requestFocus(); });
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Неверный пин-код!'), backgroundColor: Colors.red));
+          for (var c in _controllers) { c.clear(); }
+          _focusNodes[0].requestFocus();
+          setState(() => _focusedIndex = 0);
+        }
+      } else {
+        // Логика регистрации (создание пин-кода)
+        if (!_isConfirming) {
+          setState(() { 
+            _firstPin = pin; 
+            _isConfirming = true; 
+            for (var c in _controllers) { c.clear(); } 
+            _focusedIndex = 0; 
+            _focusNodes[0].requestFocus(); 
+          });
+        } else {
+          if (pin == _firstPin) {
+            // Сохраняем нового пользователя и сессию
+            UserStorage.register(GlobalState.userPhone, pin);
+            GlobalState.userPin = pin;
+            print('AI_SYNC_USER: phone=${GlobalState.userPhone}, pin=$pin, status=register');
+            GlobalState.saveSession();
+            Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (context) => const DashboardScreen()), (route) => false);
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Пин-коды не совпадают!'), backgroundColor: Colors.red));
+            setState(() { for (var c in _controllers) { c.clear(); } _focusedIndex = 0; _focusNodes[0].requestFocus(); });
+          }
         }
       }
     }
@@ -573,7 +703,48 @@ class _PinCodeScreenState extends State<PinCodeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(backgroundColor: context.cardColor, appBar: AppBar(backgroundColor: context.cardColor, elevation: 0, centerTitle: true, leading: IconButton(icon: Icon(Icons.arrow_back_ios_new, color: context.textColor, size: 20), onPressed: () => Navigator.of(context).pop()), title: Text('Создание пин-кода', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: context.textColor))), body: SafeArea(child: Padding(padding: EdgeInsets.symmetric(horizontal: 24), child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [SizedBox(height: 60), Text(_isConfirming ? 'Подтвердите пин-код' : 'Введите пин-код', textAlign: TextAlign.center, style: GoogleFonts.inter(fontSize: 28, fontWeight: FontWeight.w800, color: context.textColor)).animate(key: ValueKey(_isConfirming)).fadeIn(duration: 200.ms), SizedBox(height: 16), Text('Создайте свой пин-код', textAlign: TextAlign.center, style: GoogleFonts.inter(fontSize: 16, color: context.textSecondary, fontWeight: FontWeight.w500)).animate().fadeIn(delay: 100.ms), SizedBox(height: 60), Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(4, (index) => Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: _buildCodeField(index)))), Spacer(), MouseRegion(onEnter: (_) => setState(() => _isButtonHovered = true), onExit: (_) => setState(() => _isButtonHovered = false), child: AnimatedScale(scale: _isButtonHovered ? 1.02 : 1.0, duration: Duration(milliseconds: 200), child: Container(width: double.infinity, height: 64, margin: EdgeInsets.only(bottom: 40), decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: LinearGradient(colors: [Color(0xFF66BB6A), Color(0xFF43A047)]), boxShadow: [BoxShadow(color: Color(0xFF4CAF50).withOpacity(0.3), blurRadius: 20, offset: Offset(0, 10))]), child: ElevatedButton(onPressed: _handlePinComplete, style: ElevatedButton.styleFrom(backgroundColor: Colors.transparent, shadowColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), child: Text(_isConfirming ? 'Подтвердить' : 'Продолжить', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: context.cardColor))))))]))));
+    return Scaffold(
+      backgroundColor: context.cardColor, 
+      appBar: AppBar(
+        backgroundColor: context.cardColor, 
+        elevation: 0, 
+        centerTitle: true, 
+        leading: IconButton(icon: Icon(Icons.arrow_back_ios_new, color: context.textColor, size: 20), onPressed: () => Navigator.of(context).pop()), 
+        title: Text(widget.isLogin ? 'Вход по пин-коду' : 'Создание пин-кода', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: context.textColor))
+      ), 
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24), 
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center, 
+            children: [
+              SizedBox(height: 60), 
+              Text(widget.isLogin ? 'Введите ваш пин-код' : (_isConfirming ? 'Подтвердите пин-код' : 'Введите пин-код'), textAlign: TextAlign.center, style: GoogleFonts.inter(fontSize: 28, fontWeight: FontWeight.w800, color: context.textColor)).animate(key: ValueKey(_isConfirming)).fadeIn(duration: 200.ms), 
+              SizedBox(height: 16), 
+              Text(widget.isLogin ? 'Используйте пин-код для входа в систему' : 'Создайте свой пин-код для безопасности', textAlign: TextAlign.center, style: GoogleFonts.inter(fontSize: 16, color: context.textSecondary, fontWeight: FontWeight.w500)).animate().fadeIn(delay: 100.ms), 
+              SizedBox(height: 60), 
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(4, (index) => Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: _buildCodeField(index)))), 
+              Spacer(), 
+              MouseRegion(
+                onEnter: (_) => setState(() => _isButtonHovered = true), 
+                onExit: (_) => setState(() => _isButtonHovered = false), 
+                child: AnimatedScale(
+                  scale: _isButtonHovered ? 1.02 : 1.0, 
+                  duration: Duration(milliseconds: 200), 
+                  child: Container(
+                    width: double.infinity, 
+                    height: 64, 
+                    margin: EdgeInsets.only(bottom: 40), 
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: LinearGradient(colors: [Color(0xFF66BB6A), Color(0xFF43A047)]), boxShadow: [BoxShadow(color: Color(0xFF4CAF50).withOpacity(0.3), blurRadius: 20, offset: Offset(0, 10))]), 
+                    child: ElevatedButton(onPressed: _handlePinComplete, style: ElevatedButton.styleFrom(backgroundColor: Colors.transparent, shadowColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), child: Text(widget.isLogin ? 'Войти' : (_isConfirming ? 'Подтвердить' : 'Продолжить'), style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: context.cardColor)))
+                  )
+                )
+              )
+            ]
+          )
+        )
+      )
+    );
   }
 
   Widget _buildCodeField(int index) {
@@ -781,6 +952,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
 // --- Masters Nearby Screen ---
 class _MasterData {
+  final String id;
   final String name;
   final String specialty;
   final double rating;
@@ -789,6 +961,7 @@ class _MasterData {
   final int priceFrom;
 
   const _MasterData({
+    required this.id,
     required this.name,
     required this.specialty,
     required this.rating,
@@ -814,18 +987,18 @@ class _MasterData {
 }
 
 const List<_MasterData> _allMasters = [
-  _MasterData(name: 'Фирдавс Каримов', specialty: 'Электрика', rating: 4.9, description: 'Электрик с большим опытом. Быстрый выезд по Душанбе, аккуратный монтаж и диагностика.', distance: '1.4', priceFrom: 60),
-  _MasterData(name: 'Рустам Саидов', specialty: 'Сантехника', rating: 4.8, description: 'Сантехник по квартирам и домам. Установка бойлеров, устранение протечек, замена труб.', distance: '0.8', priceFrom: 80),
-  _MasterData(name: 'Далер Назаров', specialty: 'Отделка', rating: 4.7, description: 'Мастер по отделке: шпаклевка, штукатурка, укладка плитки, откосы и финишные работы.', distance: '1.9', priceFrom: 70),
-  _MasterData(name: 'Сомон Юсупов', specialty: 'Мебель и двери', rating: 4.8, description: 'Сборка мебели, установка дверей и замков. Работаю быстро и аккуратно.', distance: '2.2', priceFrom: 50),
-  _MasterData(name: 'Бахром Ашуров', specialty: 'Видеонаблюдение', rating: 4.9, description: 'Специалист по видеонаблюдению и домофонам. Настройка удалённого доступа и монтаж CCTV.', distance: '3.1', priceFrom: 100),
-  _MasterData(name: 'Фаррух Исмоилов', specialty: 'Кондиционеры', rating: 4.8, description: 'Установка и обслуживание кондиционеров. Чистка, заправка, ремонт, демонтаж.', distance: '1.6', priceFrom: 120),
-  _MasterData(name: 'Абдулло Мирзоев', specialty: 'Уборка', rating: 4.6, description: 'Клининговый мастер: генеральная уборка, окна, уборка после ремонта и химчистка мебели.', distance: '0.9', priceFrom: 15),
-  _MasterData(name: 'Шамсиддин Олимов', specialty: 'Отделка', rating: 4.7, description: 'Маляр и мастер по покраске стен, потолков и фасадов. Делаю ровно и чисто.', distance: '2.0', priceFrom: 40),
-  _MasterData(name: 'Джамшед Рахматуллоев', specialty: 'Полы и ламинат', rating: 4.7, description: 'Специалист по полам и ламинату. Стяжка, наливной пол, линолеум, паркет.', distance: '1.3', priceFrom: 45),
-  _MasterData(name: 'Сироджиддин Хакимов', specialty: 'Электрика', rating: 4.9, description: 'Срочный мастер 24/7: аварийная сантехника, электрика, мелкий ремонт и выезд ночью.', distance: '0.6', priceFrom: 100),
-  _MasterData(name: 'Камол Набиев', specialty: 'Кондиционеры', rating: 4.6, description: 'Мастер по бытовой технике. Подключение стиральных машин, плит, вытяжек и холодильников.', distance: '1.7', priceFrom: 70),
-  _MasterData(name: 'Зафар Бобоев', specialty: 'Мебель и двери', rating: 4.5, description: 'Универсальный мастер по дому: карнизы, зеркала, ТВ, мелкий монтаж и доработки.', distance: '2.5', priceFrom: 40),
+  _MasterData(id: 'm1', name: 'Фирдавс Каримов', specialty: 'Электрика', rating: 4.9, description: 'Электрик с большим опытом. Быстрый выезд по Душанбе, аккуратный монтаж и диагностика.', distance: '1.4', priceFrom: 60),
+  _MasterData(id: 'm2', name: 'Рустам Саидов', specialty: 'Сантехника', rating: 4.8, description: 'Сантехник по квартирам и домам. Установка бойлеров, устранение протечек, замена труб.', distance: '0.8', priceFrom: 80),
+  _MasterData(id: 'm3', name: 'Далер Назаров', specialty: 'Отделка', rating: 4.7, description: 'Мастер по отделке: шпаклевка, штукатурка, укладка плитки, откосы и финишные работы.', distance: '1.9', priceFrom: 70),
+  _MasterData(id: 'm4', name: 'Сомон Юсупов', specialty: 'Мебель и двери', rating: 4.8, description: 'Сборка мебели, установка дверей и замков. Работаю быстро и аккуратно.', distance: '2.2', priceFrom: 50),
+  _MasterData(id: 'm5', name: 'Бахром Ашуров', specialty: 'Видеонаблюдение', rating: 4.9, description: 'Специалист по видеонаблюдению и домофонам. Настройка удалённого доступа и монтаж CCTV.', distance: '3.1', priceFrom: 100),
+  _MasterData(id: 'm6', name: 'Фаррух Исмоилов', specialty: 'Кондиционеры', rating: 4.8, description: 'Установка и обслуживание кондиционеров. Чистка, заправка, ремонт, демонтаж.', distance: '1.6', priceFrom: 120),
+  _MasterData(id: 'm7', name: 'Абдулло Мирзоев', specialty: 'Уборка', rating: 4.6, description: 'Клининговый мастер: генеральная уборка, окна, уборка после ремонта и химчистка мебели.', distance: '0.9', priceFrom: 15),
+  _MasterData(id: 'm8', name: 'Шамсиддин Олимов', specialty: 'Отделка', rating: 4.7, description: 'Маляр и мастер по покраске стен, потолков и фасадов. Делаю ровно и чисто.', distance: '2.0', priceFrom: 40),
+  _MasterData(id: 'm9', name: 'Джамшед Рахматуллоев', specialty: 'Полы и ламинат', rating: 4.7, description: 'Специалист по полам и ламинату. Стяжка, наливной пол, линолеум, паркет.', distance: '1.3', priceFrom: 45),
+  _MasterData(id: 'm10', name: 'Сироджиддин Хакимов', specialty: 'Электрика', rating: 4.9, description: 'Срочный мастер 24/7: аварийная сантехника, электрика, мелкий ремонт и выезд ночью.', distance: '0.6', priceFrom: 100),
+  _MasterData(id: 'm11', name: 'Камол Набиев', specialty: 'Кондиционеры', rating: 4.6, description: 'Мастер по бытовой технике. Подключение стиральных машин, плит, вытяжек и холодильников.', distance: '1.7', priceFrom: 70),
+  _MasterData(id: 'm12', name: 'Зафар Бобоев', specialty: 'Мебель и двери', rating: 4.5, description: 'Универсальный мастер по дому: карнизы, зеркала, ТВ, мелкий монтаж и доработки.', distance: '2.5', priceFrom: 40),
 ];
 
 class MastersNearbyScreen extends StatefulWidget {
@@ -1245,6 +1418,56 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _rebuild() => setState(() {});
 
+  Widget _buildStatCard(String label, String value, IconData icon, Color color, {VoidCallback? onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+        decoration: BoxDecoration(
+          color: context.cardColor,
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.02),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: color, size: 24),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              value,
+              style: GoogleFonts.inter(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: context.textColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: context.hintColor,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -1290,10 +1513,11 @@ class _HomeScreenState extends State<HomeScreen> {
             Row(children: [
               Icon(Icons.location_on, size: 14, color: Colors.grey[400]), 
               SizedBox(width: 4), 
-              Text('Москва, Тверская', style: GoogleFonts.inter(fontSize: 12, color: Colors.grey[500], fontWeight: FontWeight.w500))
+              Text('Душанбе', style: GoogleFonts.inter(fontSize: 12, color: Colors.grey[500], fontWeight: FontWeight.w500))
             ]), 
             SizedBox(height: 4), 
-            Text('Привет, Иван 👋', style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w800, color: context.textColor))
+            SizedBox(height: 4), 
+            Text('Привет, ${GlobalState.displayName}! 👋', style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w800, color: context.textColor))
           ]
         ),
         Container(
@@ -1621,23 +1845,67 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, 
           children: [
-            Container(
-              height: 140,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: master.avatarColor.withOpacity(0.1),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: Center(
-                child: Text(
-                  master.initials,
-                  style: GoogleFonts.inter(
-                    fontSize: 48,
-                    fontWeight: FontWeight.w900,
-                    color: master.avatarColor,
+            Stack(
+              children: [
+                Container(
+                  height: 140,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: master.avatarColor.withOpacity(0.1),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  ),
+                  child: Center(
+                    child: Text(
+                      master.initials,
+                      style: GoogleFonts.inter(
+                        fontSize: 48,
+                        fontWeight: FontWeight.w900,
+                        color: master.avatarColor,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: ValueListenableBuilder<Set<String>>(
+                    valueListenable: GlobalState.favoritesNotifier,
+                    builder: (context, favorites, _) {
+                      final isFav = favorites.contains(master.id);
+                      return GestureDetector(
+                        onTap: () {
+                          final current = Set<String>.from(GlobalState.favoritesNotifier.value);
+                          if (isFav) {
+                            current.remove(master.id);
+                          } else {
+                            current.add(master.id);
+                          }
+                          GlobalState.favoritesNotifier.value = current;
+                        },
+                        child: Container(
+                          padding: EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.1),
+                                blurRadius: 8,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Icon(
+                            isFav ? Icons.favorite : Icons.favorite_border,
+                            size: 20,
+                            color: isFav ? Colors.red : Colors.grey[400],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
             Padding(
               padding: EdgeInsets.all(16), 
@@ -1989,7 +2257,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
     );
   }
 
-  Widget _buildServiceSearchResult(ServiceItem service, ServiceCategory category) {
+  Widget _buildServiceSearchResult(PriceServiceItem service, ServiceCategory category) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: InkWell(
@@ -2189,7 +2457,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
 
 // --- Category Detail Screen ---
 class _ServiceItemWidget extends StatefulWidget {
-  final ServiceItem service;
+  final PriceServiceItem service;
   final String categoryName;
   const _ServiceItemWidget({required this.service, required this.categoryName});
 
@@ -2419,33 +2687,41 @@ class ChatsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              children: [
-                _buildChatItem(context, 'Фирдавс Каримов ', 'Буду через 15 минут', '15:45', '1', true, 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=200&h=200&fit=crop', [
-                  ChatMessage(text: 'Здравствуйте! Получил ваш заказ', time: '11:30', isMine: false),
-                  ChatMessage(text: 'Добрый день! Когда сможете приехать?', time: '11:31', isMine: true),
-                  ChatMessage(text: 'Могу сегодня к 16:00, вас устроит?', time: '11:32', isMine: false),
-                  ChatMessage(text: 'Да, отлично! Жду вас', time: '11:33', isMine: true),
-                  ChatMessage(text: 'Принял. Буду через 15 минут 🔥', time: '15:45', isMine: false),
-                ]),
-                _buildChatItem(context, 'Рустам Саидов ', 'Хорошо, договорились', '12:01', '2', true, 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&h=200&fit=crop', [
-                  ChatMessage(text: 'Привет! Есть задание по сантехнике', time: '11:55', isMine: true),
-                  ChatMessage(text: 'Да, готов помочь. Что нужно сделать?', time: '11:58', isMine: false),
-                  ChatMessage(text: 'Нужно заменить смеситель на кухне', time: '12:00', isMine: true),
-                  ChatMessage(text: 'Хорошо, договорились', time: '12:01', isMine: false),
-                ]),
-                _buildChatItem(context, 'Далер Назаров ', 'Спасибо за заказ!', '12:02', '', false, 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&h=200&fit=crop', [
-                  ChatMessage(text: 'Работа выполнена, проверьте пожалуйста', time: '11:50', isMine: false),
-                  ChatMessage(text: 'Всё отлично! Спасибо большое', time: '11:59', isMine: true),
-                  ChatMessage(text: 'Спасибо за заказ!', time: '12:02', isMine: false),
-                ]),
-                _buildChatItem(context, 'Сомон Юсупов', 'Спасибо за заказ!', '12:03', '', false, 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=200&h=200&fit=crop', [
-                  ChatMessage(text: 'Добрый день! Ваш заказ выполнен', time: '12:00', isMine: false),
-                  ChatMessage(text: 'Отличная работа, спасибо!', time: '12:02', isMine: true),
-                  ChatMessage(text: 'Спасибо за заказ!', time: '12:03', isMine: false),
-                ]),
-              ],
+            child: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: context.dividerColor.withOpacity(0.05),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.chat_bubble_outline_rounded, size: 64, color: context.hintColor.withOpacity(0.5)),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'У вас пока нет чатов',
+                    style: GoogleFonts.inter(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: context.textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 40),
+                    child: Text(
+                      'Выберите мастера и начните общение, чтобы обсудить детали заказа.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        color: context.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -2812,8 +3088,59 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Column(
         children: [
           _buildProfileHeader(context, currentUser),
-          const SizedBox(height: 60),
-          _buildUserStats(currentUser),
+          const SizedBox(height: 55),
+          Text(GlobalState.displayName, style: GoogleFonts.inter(fontSize: 24, fontWeight: FontWeight.bold, color: context.textColor)),
+          const SizedBox(height: 4),
+          Text('+992 ${GlobalState.userPhone}', style: GoogleFonts.inter(fontSize: 14, color: context.textSecondary, fontWeight: FontWeight.w500)),
+          const SizedBox(height: 32),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ValueListenableBuilder<List<Order>>(
+                    valueListenable: GlobalState.ordersNotifier,
+                    builder: (context, orders, _) {
+                      return _buildStatCard(
+                        'Заказы', 
+                        '${orders.length}', 
+                        Icons.assignment_outlined, 
+                        const Color(0xFF2196F3),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const OrdersScreen())),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ValueListenableBuilder<Set<String>>(
+                    valueListenable: GlobalState.favoritesNotifier,
+                    builder: (context, favorites, _) {
+                      return _buildStatCard(
+                        'Избранное', 
+                        '${favorites.length}', 
+                        Icons.favorite_border, 
+                        const Color(0xFFE91E63),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const FavoritesScreen())),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _buildStatCard(
+                    'Потрачено', 
+                    '1,250 c.', 
+                    Icons.account_balance_wallet_outlined, 
+                    const Color(0xFF4CAF50),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const PaymentsScreen())),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          _buildMasterCabinetCard(),
           const SizedBox(height: 24),
           _buildProfileGrid(currentUser),
           const SizedBox(height: 24),
@@ -2866,6 +3193,107 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _buildStatCard(String label, String value, IconData icon, Color color, {VoidCallback? onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+        decoration: BoxDecoration(
+          color: context.dividerColor.withOpacity(0.04),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: context.textColor,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: context.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMasterCabinetCard() {
+    // Проверяем, является ли текущий пользователь мастером
+    final isMaster = UserStorage.findMasterByPhone(GlobalState.userPhone) != null;
+    if (!isMaster) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: InkWell(
+        onTap: () {
+          final master = UserStorage.findMasterByPhone(GlobalState.userPhone);
+          if (master != null) {
+            Navigator.push(context, MaterialPageRoute(builder: (context) => MasterCabinetScreen(master: master)));
+          }
+        },
+        borderRadius: BorderRadius.circular(24),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: context.cardColor,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: context.dividerColor.withOpacity(0.3)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF27AE60),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(Icons.work_outline_rounded, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Мой кабинет мастера',
+                      style: GoogleFonts.inter(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: const Color(0xFF27AE60),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Заказы и доход',
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        color: const Color(0xFF27AE60).withOpacity(0.7),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.arrow_forward_ios_rounded, size: 16, color: const Color(0xFF27AE60).withOpacity(0.4)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildProfileHeader(BuildContext context, UserProfile user) {
     return Stack(
       clipBehavior: Clip.none,
@@ -2897,7 +3325,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 width: 90,
                 height: 90,
                 decoration: BoxDecoration(color: Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(24), border: Border.all(color: context.cardColor, width: 4), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: Offset(0, 4))]),
-                child: Center(child: Text(user.initials, style: GoogleFonts.inter(fontSize: 28, fontWeight: FontWeight.w800, color: const Color(0xFF4CAF50)))),
+                child: Center(child: Text(GlobalState.initials, style: GoogleFonts.inter(fontSize: 28, fontWeight: FontWeight.w800, color: const Color(0xFF4CAF50)))),
               ),
               Positioned(
                 bottom: -2,
@@ -2914,14 +3342,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ],
     ).animate().fadeIn().slideY(begin: -0.1, end: 0);
-  }
-
-  Widget _buildUserStats(UserProfile user) {
-    return Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [_buildStatItem(user.orderCount.toString(), 'Заказы'), _buildStatItem(user.favoriteCount.toString(), 'Избранное'), _buildStatItem('${cartManager.totalAmount}₽', 'Потрачено')])).animate().fadeIn(delay: 200.ms);
-  }
-
-  Widget _buildStatItem(String value, String label) {
-    return Container(width: 105, padding: EdgeInsets.symmetric(vertical: 16), decoration: BoxDecoration(color: context.cardColor, borderRadius: BorderRadius.circular(20), border: Border.all(color: context.dividerColor)), child: Column(children: [Text(value, style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w800, color: context.textColor)), Text(label, style: GoogleFonts.inter(fontSize: 12, color: context.textSecondary))]));
   }
 
   Widget _buildProfileGrid(UserProfile user) {
@@ -3006,7 +3426,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildDivider() => Divider(height: 1, color: context.dividerColor, indent: 70, endIndent: 20);
 
   Widget _buildLogoutButton() {
-    return Center(child: TextButton.icon(onPressed: () {}, icon: Icon(Icons.logout_rounded, color: Colors.redAccent, size: 20), label: Text('Выйти из аккаунта', style: GoogleFonts.inter(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold)), style: TextButton.styleFrom(padding: EdgeInsets.symmetric(horizontal: 32, vertical: 16), backgroundColor: context.cardColor, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: context.dividerColor))))).animate().fadeIn(delay: 600.ms);
+    return Center(
+      child: TextButton.icon(
+        onPressed: () {
+          showDialog(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text('Выйти из аккаунта?', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+              content: Text('Вы уверены, что хотите выйти?', style: GoogleFonts.inter()),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text('Отмена', style: GoogleFonts.inter()),
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    GlobalState.clearSession();
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const LoginScreen()),
+                      (route) => false,
+                    );
+                  },
+                  child: Text('Выйти', style: GoogleFonts.inter(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          );
+        },
+        icon: const Icon(Icons.logout_rounded, color: Colors.redAccent, size: 20),
+        label: Text('Выйти из аккаунта', style: GoogleFonts.inter(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.bold)),
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+          backgroundColor: context.cardColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: Colors.redAccent.withOpacity(0.3)),
+          ),
+        ),
+      ),
+    ).animate().fadeIn(delay: 600.ms);
   }
 
   Widget _buildVersionFooter() {
@@ -3602,109 +4061,7 @@ class _ShopScreenState extends State<ShopScreen> {
 }
 
 
-// --- Favorites Screen ---
-class FavoritesScreen extends StatefulWidget {
-  const FavoritesScreen({super.key});
 
-  @override
-  State<FavoritesScreen> createState() => _FavoritesScreenState();
-}
-
-class _FavoritesScreenState extends State<FavoritesScreen> {
-  int _activeTab = 0; // 0: Мастера, 1: Товары
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.bgColor,
-      appBar: AppBar(backgroundColor: context.cardColor, elevation: 0, centerTitle: true, leading: IconButton(icon: Icon(Icons.arrow_back_ios_new, color: context.textColor, size: 20), onPressed: () => Navigator.of(context).pop()), title: Text('Избранное', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w700, color: context.textColor))),
-      body: Column(
-        children: [
-          const SizedBox(height: 16),
-          _buildTabs(),
-          const SizedBox(height: 24),
-          Expanded(child: _activeTab == 0 ? _buildMastersList() : _buildProductsList()),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTabs() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
-      height: 56,
-      decoration: BoxDecoration(color: context.cardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: context.dividerColor)),
-      child: Row(
-        children: [
-          Expanded(child: _buildTabItem('Мастера', 0)),
-          Expanded(child: _buildTabItem('Товары', 1)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTabItem(String label, int index) {
-    bool isActive = _activeTab == index;
-    return InkWell(
-      onTap: () => setState(() => _activeTab = index),
-      child: Container(
-        margin: const EdgeInsets.all(4),
-        decoration: BoxDecoration(color: isActive ? const Color(0xFF4CAF50) : Colors.transparent, borderRadius: BorderRadius.circular(12)),
-        child: Center(child: Text(label, style: GoogleFonts.inter(fontSize: 14, fontWeight: isActive ? FontWeight.bold : FontWeight.w500, color: isActive ? context.cardColor : context.textSecondary))),
-      ),
-    );
-  }
-
-  Widget _buildMastersList() {
-    return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      children: [
-        _buildMasterCard('Алексей Иванов', 'Электрик', '4.9', '1 500', 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=200&h=200&fit=crop'),
-        const SizedBox(height: 16),
-        _buildMasterCard('Михаил Соколов', 'Плотник', '5.0', '2 000', 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&h=200&fit=crop'),
-      ],
-    );
-  }
-
-  Widget _buildMasterCard(String name, String specialty, String rating, String price, String imageUrl) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: context.cardColor, borderRadius: BorderRadius.circular(24), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10, offset: Offset(0, 4))]),
-      child: Row(
-        children: [
-          ClipRRect(borderRadius: BorderRadius.circular(20), child: Image.network(imageUrl, width: 80, height: 80, fit: BoxFit.cover)),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(name, style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold)), const Icon(Icons.favorite_rounded, color: Color(0xFF4CAF50), size: 22)]),
-                const SizedBox(height: 4),
-                Text(specialty, style: GoogleFonts.inter(fontSize: 13, color: context.textSecondary)),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(Icons.star_rounded, color: Colors.orange, size: 16),
-                    const SizedBox(width: 4),
-                    Text(rating, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(width: 8),
-                    const Text('·', style: TextStyle(color: Colors.grey)),
-                    const SizedBox(width: 8),
-                    Text('от $price ₽', style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF4CAF50))),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.1, end: 0);
-  }
-
-  Widget _buildProductsList() {
-    return Center(child: Text('Товаров пока нет', style: GoogleFonts.inter(fontSize: 16, color: Colors.grey)));
-  }
-}
 
 // --- Payment Methods Screen ---
 class PaymentCard {
@@ -5727,3 +6084,626 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 }
 
+
+// --- Orders Screen ---
+class OrdersScreen extends StatelessWidget {
+  const OrdersScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: context.scaffoldBackgroundColor,
+      appBar: AppBar(
+        title: Text('История заказов', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+        backgroundColor: context.scaffoldBackgroundColor,
+        elevation: 0,
+        foregroundColor: context.textColor,
+      ),
+      body: ValueListenableBuilder<List<Order>>(
+        valueListenable: GlobalState.ordersNotifier,
+        builder: (context, orders, _) {
+          if (orders.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.assignment_outlined, size: 64, color: context.hintColor.withOpacity(0.3)),
+                  const SizedBox(height: 16),
+                  Text('У вас пока нет заказов', style: GoogleFonts.inter(color: context.hintColor)),
+                ],
+              ),
+            );
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.all(24),
+            itemCount: orders.length,
+            itemBuilder: (context, index) {
+              final order = orders[index];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: context.cardColor,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: Colors.blue.withOpacity(0.1), shape: BoxShape.circle),
+                      child: const Icon(Icons.build_outlined, color: Colors.blue),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(order.serviceName, style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16)),
+                          Text(order.date, style: GoogleFonts.inter(color: context.hintColor, fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('${order.price} с.', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: context.primaryColor)),
+                        Text(order.status, style: GoogleFonts.inter(color: Colors.green, fontSize: 12, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ],
+                ),
+              ).animate().fadeIn(delay: (index * 100).ms).slideX();
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+// --- Favorites Screen ---
+class FavoritesScreen extends StatelessWidget {
+  const FavoritesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: context.scaffoldBackgroundColor,
+      appBar: AppBar(
+        title: Text('Избранное', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+        backgroundColor: context.scaffoldBackgroundColor,
+        elevation: 0,
+        foregroundColor: context.textColor,
+      ),
+      body: ValueListenableBuilder<Set<String>>(
+        valueListenable: GlobalState.favoritesNotifier,
+        builder: (context, favorites, _) {
+          final favMasters = _allMasters.where((m) => favorites.contains(m.id)).toList();
+          if (favMasters.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.favorite_border, size: 64, color: context.hintColor.withOpacity(0.3)),
+                  const SizedBox(height: 16),
+                  Text('Список пуст', style: GoogleFonts.inter(color: context.hintColor)),
+                ],
+              ),
+            );
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.all(24),
+            itemCount: favMasters.length,
+            itemBuilder: (context, index) {
+              final master = favMasters[index];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: context.cardColor,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
+                ),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: master.avatarColor.withOpacity(0.1),
+                    child: Text(master.initials, style: TextStyle(color: master.avatarColor, fontWeight: FontWeight.bold)),
+                  ),
+                  title: Text(master.name, style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+                  subtitle: Text(master.specialty, style: GoogleFonts.inter(color: context.hintColor)),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.favorite, color: Colors.red),
+                    onPressed: () {
+                      final current = Set<String>.from(GlobalState.favoritesNotifier.value);
+                      current.remove(master.id);
+                      GlobalState.favoritesNotifier.value = current;
+                    },
+                  ),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => MasterDetailScreen(master: master))),
+                ),
+              ).animate().fadeIn(delay: (index * 100).ms).slideX();
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+// --- Payments Screen ---
+class PaymentsScreen extends StatelessWidget {
+  const PaymentsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final List<PaymentRecord> payments = [
+      PaymentRecord(id: 'p1', title: 'Оплата услуги: Электрика', amount: 120, date: '12 Май, 2024', icon: Icons.bolt),
+      PaymentRecord(id: 'p2', title: 'Оплата услуги: Сантехника', amount: 85, date: '10 Май, 2024', icon: Icons.water_drop),
+      PaymentRecord(id: 'p3', title: 'Оплата услуги: Клининг', amount: 150, date: '05 Май, 2024', icon: Icons.cleaning_services),
+      PaymentRecord(id: 'p4', title: 'Пополнение баланса', amount: 500, date: '01 Май, 2024', icon: Icons.add_card),
+    ];
+
+    return Scaffold(
+      backgroundColor: context.scaffoldBackgroundColor,
+      appBar: AppBar(
+        title: Text('Транзакции', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+        backgroundColor: context.scaffoldBackgroundColor,
+        elevation: 0,
+        foregroundColor: context.textColor,
+      ),
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(32),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: [context.primaryColor, context.primaryColor.withOpacity(0.8)]),
+              borderRadius: BorderRadius.circular(32),
+              boxShadow: [BoxShadow(color: context.primaryColor.withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 10))],
+            ),
+            child: Column(
+              children: [
+                Text('Общий баланс', style: GoogleFonts.inter(color: Colors.white70, fontSize: 16)),
+                const SizedBox(height: 8),
+                Text('1,250.00 c.', style: GoogleFonts.inter(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w900)),
+              ],
+            ),
+          ).animate().scale().fadeIn(),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              itemCount: payments.length,
+              itemBuilder: (context, index) {
+                final payment = payments[index];
+                final isExpense = !payment.title.contains('Пополнение');
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: context.cardColor,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 10)],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(color: (isExpense ? Colors.red : Colors.green).withOpacity(0.1), shape: BoxShape.circle),
+                        child: Icon(payment.icon, color: isExpense ? Colors.red : Colors.green),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(payment.title, style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 15)),
+                            Text(payment.date, style: GoogleFonts.inter(color: context.hintColor, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '${isExpense ? "-" : "+"}${payment.amount} c.',
+                        style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: isExpense ? Colors.red : Colors.green, fontSize: 16),
+                      ),
+                    ],
+                  ),
+                ).animate().fadeIn(delay: (index * 100).ms).slideY(begin: 0.2, end: 0);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// --- Master Cabinet Screen ---
+class MasterCabinetScreen extends StatefulWidget {
+  final MasterData master;
+  const MasterCabinetScreen({super.key, required this.master});
+
+  @override
+  State<MasterCabinetScreen> createState() => _MasterCabinetScreenState();
+}
+
+class _MasterCabinetScreenState extends State<MasterCabinetScreen> {
+  bool isAcceptingOrders = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F9FA),
+      appBar: AppBar(
+        title: Text('Кабинет мастера', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 18)),
+        backgroundColor: Colors.white,
+        elevation: 0,
+        foregroundColor: Colors.black,
+        centerTitle: true,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // --- Main Earnings Card ---
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF0E8A5E), Color(0xFF065F46)],
+                ),
+                borderRadius: BorderRadius.circular(32),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.account_balance_wallet_outlined, color: Colors.white70, size: 20),
+                      const SizedBox(width: 8),
+                      Text('Заработано в этом месяце', style: GoogleFonts.inter(color: Colors.white70, fontSize: 14)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('0 c.', style: GoogleFonts.inter(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w900)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
+                        child: Text('АКТИВЕН', style: GoogleFonts.inter(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.trending_up, color: Colors.white70, size: 16),
+                      const SizedBox(width: 4),
+                      Text('+0 новых заказов', style: GoogleFonts.inter(color: Colors.white70, fontSize: 12)),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(child: _buildMiniStat('0', 'Заказы')),
+                      const SizedBox(width: 12),
+                      Expanded(child: _buildMiniStat(widget.master.rating.toString(), 'Рейтинг')),
+                      const SizedBox(width: 12),
+                      Expanded(child: _buildMiniStat('0', 'Отзывы')),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () => setState(() => isAcceptingOrders = !isAcceptingOrders),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isAcceptingOrders ? Colors.white.withOpacity(0.2) : Colors.red.withOpacity(0.8),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                          ),
+                          child: Text(isAcceptingOrders ? 'Принимать заказы' : 'Отдыхаю', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () {},
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: const Color(0xFF0E8A5E),
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                          ),
+                          child: Text('Вывести деньги', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 32),
+            _buildSectionHeader(Icons.calendar_today_outlined, 'Сегодня · 0 активных'),
+            _buildEmptyCard('Активных заказов нет'),
+
+            const SizedBox(height: 24),
+            _buildSectionHeader(Icons.history_outlined, 'История заказов · 0'),
+            _buildEmptyCard('Ещё нет завершённых заказов с отзывами'),
+
+            const SizedBox(height: 32),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Мои услуги', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87)),
+                TextButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.add, size: 18, color: Color(0xFF0E8A5E)),
+                  label: Text('Добавить', style: GoogleFonts.inter(color: Color(0xFF0E8A5E), fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.black12.withOpacity(0.05)),
+              ),
+              child: Column(
+                children: widget.master.services.asMap().entries.map((entry) {
+                  final index = entry.key;
+                  final service = entry.value;
+                  return Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(color: const Color(0xFF0E8A5E).withOpacity(0.1), shape: BoxShape.circle),
+                              child: const Icon(Icons.inventory_2_outlined, color: Color(0xFF0E8A5E), size: 20),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(service.name, style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w600)),
+                                  Text(service.category, style: GoogleFonts.inter(fontSize: 12, color: Colors.grey)),
+                                ],
+                              ),
+                            ),
+                            Text('${service.price} c.', style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                              onPressed: () {
+                                // Логика удаления
+                                final currentCustom = MasterStorage.getServices(widget.master.phone);
+                                currentCustom.removeWhere((s) => s.name == service.name);
+                                MasterStorage.saveServices(widget.master.phone, currentCustom);
+                                setState(() {});
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (index != widget.master.services.length - 1)
+                        const Divider(height: 1, indent: 70, endIndent: 20, color: Colors.black12),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ),
+
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (context) => AddServiceScreen(phone: widget.master.phone)));
+                  setState(() {});
+                },
+                icon: const Icon(Icons.add),
+                label: const Text('Добавить услугу'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF27AE60),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  elevation: 0,
+                ),
+              ),
+            ),
+            const SizedBox(height: 100),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMiniStat(String value, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(color: Colors.white.withOpacity(0.1), borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        children: [
+          Text(value, style: GoogleFonts.inter(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 2),
+          Text(label, style: GoogleFonts.inter(color: Colors.white70, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(IconData icon, String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: Colors.black54),
+          const SizedBox(width: 8),
+          Text(title, style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black87)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyCard(String text) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.black12.withOpacity(0.05))),
+      child: Center(child: Text(text, style: GoogleFonts.inter(color: Colors.black38, fontSize: 14))),
+    );
+  }
+}
+
+// --- Add Service Screen ---
+class AddServiceScreen extends StatefulWidget {
+  final String phone;
+  const AddServiceScreen({super.key, required this.phone});
+
+  @override
+  State<AddServiceScreen> createState() => _AddServiceScreenState();
+}
+
+class _AddServiceScreenState extends State<AddServiceScreen> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _priceController = TextEditingController();
+  final TextEditingController _descController = TextEditingController();
+  String selectedCategory = 'Ремонт';
+  final List<String> categories = ['Электрик', 'Сантехник', 'Ремонт', 'Плотник', 'Стройка', 'Авто'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F9FA),
+      appBar: AppBar(
+        title: Text('Новая услуга', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 18)),
+        backgroundColor: Colors.white,
+        elevation: 0,
+        foregroundColor: Colors.black,
+        centerTitle: true,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildInputSection('НАЗВАНИЕ УСЛУГИ', 'Например, замена розетки', _nameController),
+            const SizedBox(height: 24),
+            Text('КАТЕГОРИЯ', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey[600], letterSpacing: 1)),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: categories.map((cat) => _buildCategoryTag(cat)).toList(),
+              ),
+            ),
+            const SizedBox(height: 24),
+            _buildInputSection('ЦЕНА', '600', _priceController, suffix: 'Р', isNumber: true),
+            const SizedBox(height: 24),
+            _buildInputSection('ОПИСАНИЕ', 'Опишите услугу подробно...', _descController, isMultiline: true),
+            const SizedBox(height: 40),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _saveService,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF2ECC71),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  elevation: 0,
+                ),
+                child: Text('Сохранить услугу', style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInputSection(String label, String hint, TextEditingController controller, {String? suffix, bool isNumber = false, bool isMultiline = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey[600], letterSpacing: 1)),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+          child: TextField(
+            controller: controller,
+            maxLines: isMultiline ? 4 : 1,
+            keyboardType: isNumber ? TextInputType.number : (isMultiline ? TextInputType.multiline : TextInputType.text),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: GoogleFonts.inter(color: Colors.grey[400]),
+              border: InputBorder.none,
+              suffixText: suffix,
+              suffixStyle: GoogleFonts.inter(color: Colors.grey[600], fontSize: 18),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCategoryTag(String cat) {
+    final isSelected = selectedCategory == cat;
+    return GestureDetector(
+      onTap: () => setState(() => selectedCategory = cat),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFF2ECC71) : const Color(0xFFF1F3F4),
+          borderRadius: BorderRadius.circular(30),
+        ),
+        child: Text(
+          cat,
+          style: GoogleFonts.inter(
+            color: isSelected ? Colors.white : Colors.black87,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            fontSize: 14,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _saveService() {
+    if (_nameController.text.isEmpty || _priceController.text.isEmpty) return;
+    
+    final newService = MasterServiceItem(
+      name: _nameController.text,
+      category: selectedCategory,
+      price: int.tryParse(_priceController.text) ?? 0,
+      description: _descController.text,
+    );
+
+    final currentCustom = MasterStorage.getServices(widget.phone);
+    currentCustom.add(newService);
+    MasterStorage.saveServices(widget.phone, currentCustom);
+
+    Navigator.pop(context);
+  }
+}
